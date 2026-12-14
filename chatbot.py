@@ -17,7 +17,10 @@ load_dotenv()
 
 MODEL = os.getenv("MODEL", "llama3.2:1b")
 HISTORY_FILE = Path("history.json")
-SYSTEM_PROMPT = "Você é um assistente prestativo. Responda de forma clara e concisa."
+DEFAULT_SYSTEM_PROMPT = os.getenv(
+    "SYSTEM_PROMPT",
+    "Você é um assistente prestativo. Responda de forma clara e concisa.",
+)
 MAX_MESSAGES = 20  # limita o histórico enviado, para controlar custo e contexto
 
 # Por padrão usa o Ollama local (gratuito). O Ollama expõe uma API compatível
@@ -40,9 +43,9 @@ def save_history(history: list[dict]) -> None:
     )
 
 
-def ask(history: list[dict]) -> str:
+def ask(history: list[dict], system_prompt: str) -> str:
     """Envia o histórico ao modelo e imprime a resposta em streaming."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + history[-MAX_MESSAGES:]
+    messages = [{"role": "system", "content": system_prompt}] + history[-MAX_MESSAGES:]
     stream = client.chat.completions.create(model=MODEL, messages=messages, stream=True)
 
     reply = ""
@@ -58,7 +61,11 @@ def ask(history: list[dict]) -> str:
 
 def main() -> None:
     history = load_history()
-    print(f"Chatbot ({MODEL}). Comandos: /reset limpa o histórico, /exit sai.")
+    system_prompt = DEFAULT_SYSTEM_PROMPT
+    print(
+        f"Chatbot ({MODEL}). Comandos: /reset limpa o histórico, "
+        "/system [texto|reset] vê ou altera o prompt de sistema, /exit sai."
+    )
     if history:
         print(f"[{len(history)} mensagens carregadas de {HISTORY_FILE}]")
 
@@ -76,11 +83,22 @@ def main() -> None:
             save_history(history)
             print("Histórico limpo.")
             continue
+        if user_input == "/system" or user_input.startswith("/system "):
+            arg = user_input[len("/system"):].strip()
+            if not arg:
+                print(f"Prompt de sistema atual: {system_prompt}")
+            elif arg == "reset":
+                system_prompt = DEFAULT_SYSTEM_PROMPT
+                print("Prompt de sistema restaurado ao padrão.")
+            else:
+                system_prompt = arg
+                print("Prompt de sistema atualizado (vale até você sair).")
+            continue
 
         history.append({"role": "user", "content": user_input})
         print("Bot: ", end="")
         try:
-            reply = ask(history)
+            reply = ask(history, system_prompt)
         except Exception as e:  # erro de rede, chave inválida, etc.
             history.pop()  # remove a pergunta sem resposta
             print(f"\n[erro] {e}")
